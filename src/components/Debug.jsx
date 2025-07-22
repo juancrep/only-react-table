@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useStore } from '../store/useStore';
 import { clearMDPData, clearAppState, clearNetSuiteData, clearUIPreferences, getMDPStorageData, migrateOldStorageKeys } from '../utils/storage';
 
@@ -9,6 +9,8 @@ const Debug = () => {
     selectedCategory, 
     productsByCategory
   } = useStore();
+
+  const [minimized, setMinimized] = useState(false);
 
   if (!user?.token) return null; // Only show if user has NetSuite token
 
@@ -58,9 +60,33 @@ const Debug = () => {
   const groupKeys = Object.keys(selectedGroups);
   const totalProducts = groupKeys.reduce((acc, g) => acc + (selectedGroups[g]?.length || 0), 0);
 
+  if (minimized) {
+    return (
+      <div className="fixed bottom-4 right-4 bg-black bg-opacity-90 text-white rounded-lg z-50 cursor-pointer flex items-center px-4 py-2 shadow-lg max-w-xs" style={{minWidth: 120}}>
+        <span className="font-bold text-xs flex-1">🔧 Debug - NetSuite User</span>
+        <button
+          onClick={() => setMinimized(false)}
+          className="ml-2 text-white hover:text-gray-300 focus:outline-none text-lg"
+          title="Restaurar ventana de debug"
+        >
+          ⬆️
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="fixed bottom-4 right-4 bg-black bg-opacity-90 text-white p-4 rounded-lg text-xs max-w-sm z-50">
-      <div className="font-bold mb-2">🔧 Debug - NetSuite User</div>
+    <div className="fixed bottom-4 right-4 bg-black bg-opacity-90 text-white p-4 rounded-lg text-xs max-w-sm z-50 shadow-lg">
+      <div className="flex items-center justify-between mb-2">
+        <div className="font-bold">🔧 Debug - NetSuite User</div>
+        <button
+          onClick={() => setMinimized(true)}
+          className="text-white hover:text-gray-300 focus:outline-none text-lg"
+          title="Minimizar ventana de debug"
+        >
+          –
+        </button>
+      </div>
       <div className="space-y-1 mb-3">
         <div><strong>Auth:</strong> {isAuthenticated ? '✅' : '❌'}</div>
         <div><strong>User ID:</strong> {user?.id || 'N/A'}</div>

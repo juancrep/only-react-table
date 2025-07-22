@@ -403,7 +403,6 @@ const GridView = () => {
             <thead className="bg-black">
               <tr>
                 <th className="px-4 py-3 text-left w-12 border border-gray-200"></th>
-                <th className="px-4 py-3 text-left w-12 border border-gray-200"></th>
                 {/* Encabezados fijos */}
                 {fixedColumns.map((column) => (
                   <th
@@ -430,117 +429,84 @@ const GridView = () => {
             <tbody className="divide-y divide-gray-200">
               {filteredGroupsSorted.map((group) => (
                 <React.Fragment key={group.id}>
-                  {/* Fila de grupo */}
-                  <tr className="bg-gray-50 hover:bg-gray-100">
-                    <td className="px-4 py-3 border border-gray-200">
-                      <input
-                        type="checkbox"
-                        checked={group.rows.every(row => selectedRows.has(row.id))}
-                        ref={(input) => {
-                          if (input) {
-                            const checked = group.rows.every(row => selectedRows.has(row.id));
-                            const indeterminate = group.rows.some(row => selectedRows.has(row.id)) && !checked;
-                            input.indeterminate = indeterminate;
-                          }
-                        }}
-                        onChange={() => {
-                          const allSelected = group.rows.every(row => selectedRows.has(row.id));
-                          if (allSelected) {
-                            group.rows.forEach(row => toggleRowSelection(row.id));
-                          } else {
-                            group.rows.forEach(row => {
-                              if (!selectedRows.has(row.id)) {
-                                toggleRowSelection(row.id);
+                  {group.rows.map((row, rowIndex) => (
+                    <tr key={row.id} className="hover:bg-gray-50">
+                      {/* Checkbox solo en la primera fila del grupo */}
+                      {rowIndex === 0 && (
+                        <td className="px-4 py-3 border border-gray-200" rowSpan={group.rows.length}>
+                          <input
+                            type="checkbox"
+                            checked={group.rows.every(r => selectedRows.has(r.id))}
+                            ref={(input) => {
+                              if (input) {
+                                const checked = group.rows.every(r => selectedRows.has(r.id));
+                                const indeterminate = group.rows.some(r => selectedRows.has(r.id)) && !checked;
+                                input.indeterminate = indeterminate;
                               }
-                            });
-                          }
-                        }}
-                        className="rounded border-gray-300"
-                      />
-                    </td>
-                    <td className="px-4 py-3 border border-gray-200">
-                      <button
-                        onClick={() => toggleGroupExpansion(group.id)}
-                        className="text-gray-500 hover:text-gray-700"
-                      >
-                        {expandedGroups.has(group.id) ? (
-                          <ChevronDownIcon className="h-4 w-4" />
-                        ) : (
-                          <ChevronRightIcon className="h-4 w-4" />
-                        )}
-                      </button>
-                    </td>
-                    {/* Columnas fijas en la fila de grupo */}
-                    <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200 font-medium">
-                      <div className="flex flex-col">
-                        <span>{group.name}</span>
-                        <span className="text-[11px] text-gray-500 font-normal mt-1 flex items-center gap-1">
-                          {group.rows.length} <span>productos</span>
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200">
-                      <div className="flex items-center justify-center">
-                        <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black">
-                          <img
-                            src={group.foto}
-                            alt="Foto representativa del grupo"
-                            className="w-full h-full object-cover"
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => openImageViewer([group.foto], 0)}
+                            }}
+                            onChange={() => {
+                              const allSelected = group.rows.every(r => selectedRows.has(r.id));
+                              if (allSelected) {
+                                group.rows.forEach(r => toggleRowSelection(r.id));
+                              } else {
+                                group.rows.forEach(r => {
+                                  if (!selectedRows.has(r.id)) {
+                                    toggleRowSelection(r.id);
+                                  }
+                                });
+                              }
+                            }}
+                            className="rounded border-gray-300"
                           />
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200">
-                      <div className="flex items-center space-x-1">
-                        {group.additionalPhotos?.slice(0, 4).map((img, index) => (
-                          <div key={index} className="relative group">
-                            <div className="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black">
+                        </td>
+                      )}
+                      {/* GRUPO */}
+                      {rowIndex === 0 && (
+                        <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200 font-medium" rowSpan={group.rows.length}>
+                          <div className="flex flex-col">
+                            <span>{group.name}</span>
+                            <span className="text-[11px] text-gray-500 font-normal mt-1 flex items-center gap-1">
+                              {group.rows.length} <span>productos</span>
+                            </span>
+                          </div>
+                        </td>
+                      )}
+                      {/* FOTO */}
+                      {rowIndex === 0 && (
+                        <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200" rowSpan={group.rows.length}>
+                          <div className="flex items-center justify-center">
+                            <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black">
                               <img
-                                src={img}
-                                alt={`Foto adicional ${index + 1}`}
+                                src={group.foto}
+                                alt="Foto representativa del grupo"
                                 className="w-full h-full object-cover"
                                 style={{ cursor: 'pointer' }}
-                                onClick={() => openImageViewer(group.additionalPhotos, index)}
+                                onClick={() => openImageViewer([group.foto], 0)}
                               />
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    </td>
-                    {/* Columnas dinámicas vacías en la fila de grupo */}
-                    {dynamicColumns.map((column) => (
-                      <td key={column} className="px-4 py-3 text-xs text-gray-900 border border-gray-200"></td>
-                    ))}
-                    <td className="px-4 py-3 text-xs border border-gray-200">
-                      <div className="flex items-center space-x-2">
-                        <button
-                          onClick={() => setEditingGroup(group)}
-                          className="text-purple-600 hover:text-purple-800"
-                          title="Editar grupo"
-                        >
-                          <PencilIcon className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  {/* Filas hijas (productos) */}
-                  {expandedGroups.has(group.id) && group.rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-3 border border-gray-200">
-                        <input
-                          type="checkbox"
-                          checked={selectedRows.has(row.id)}
-                          onChange={() => toggleRowSelection(row.id)}
-                          className="rounded border-gray-300"
-                        />
-                      </td>
-                      <td className="px-4 py-3 border border-gray-200"></td>
-                      {/* Columnas fijas vacías en la fila hija */}
-                      {fixedColumns.map((column) => (
-                        <td key={column} className="px-4 py-3 text-xs text-gray-900 border border-gray-200"></td>
-                      ))}
+                        </td>
+                      )}
+                      {/* FOTOS ADICIONALES */}
+                      {rowIndex === 0 && (
+                        <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200" rowSpan={group.rows.length}>
+                          <div className="flex items-center space-x-1">
+                            {group.additionalPhotos?.slice(0, 4).map((img, index) => (
+                              <div key={index} className="relative group">
+                                <div className="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black">
+                                  <img
+                                    src={img}
+                                    alt={`Foto adicional ${index + 1}`}
+                                    className="w-full h-full object-cover"
+                                    style={{ cursor: 'pointer' }}
+                                    onClick={() => openImageViewer(group.additionalPhotos, index)}
+                                  />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                      )}
                       {/* Columnas dinámicas con datos en la fila hija */}
                       {dynamicColumns.map((column) => {
                         let value = row[column] || '-';
