@@ -18,12 +18,19 @@ const useStore = create(
         set({ productsLoading: true, productsError: null });
         try {
           const result = await productService.getProducts();
+          console.log('fetchProductsFromNetSuite result:', result);
           if (result.success) {
+            console.log('Products loaded successfully:', {
+              categories: Object.keys(result.data),
+              totalProducts: Object.values(result.data).flat().length
+            });
             set({ productsByCategory: result.data, productsLoading: false });
           } else {
+            console.error('Failed to load products:', result.error);
             set({ productsError: result.error || 'Error al obtener productos', productsLoading: false });
           }
         } catch (error) {
+          console.error('Error in fetchProductsFromNetSuite:', error);
           set({ productsError: error.message || 'Error de red', productsLoading: false });
         }
       },
@@ -33,6 +40,25 @@ const useStore = create(
 
       // Filtering
       selectedCategory: null,
+      selectedSeason: '',
+      setSelectedSeason: (season) => {
+        console.log('setSelectedSeason called with:', season);
+        set({ selectedSeason: season });
+      },
+      
+      // Función para obtener el valor efectivo del filtro de temporada
+      getEffectiveSeason: () => {
+        const { selectedSeason, productsByCategory, selectedCategory } = get();
+        if (selectedSeason) return selectedSeason;
+        
+        // Si no hay temporada seleccionada, obtener la primera disponible
+        if (selectedCategory && productsByCategory[selectedCategory]) {
+          const allProducts = Object.values(productsByCategory[selectedCategory]).flat();
+          const uniqueSeasons = [...new Set(allProducts.map(p => p.NUMTEMPORADA || p.numTemporada || p.numtemporada).filter(Boolean))].sort();
+          return uniqueSeasons[0] || '';
+        }
+        return '';
+      },
 
       // UI
       isEditingRow: false,
@@ -42,6 +68,82 @@ const useStore = create(
       isAddingGroup: false,
       isEditingGroup: false,
       editingGroup: null,
+
+      // Table and Groups
+      currentTable: {
+        id: 'products',
+        name: 'Productos',
+        columns: [
+          { id: 'GRUPO', name: 'GRUPO', type: 'text' },
+          { id: 'FOTO', name: 'FOTO', type: 'image' },
+          { id: 'FOTOS ADICIONALES', name: 'FOTOS ADICIONALES', type: 'image' },
+          { id: 'COD. REF. PROVEE.', name: 'COD. REF. PROVEE.', type: 'text' },
+          { id: 'CODIGO INTERNO NEG', name: 'CODIGO INTERNO NEG', type: 'text' },
+          { id: 'CODIGO DE BARRAS', name: 'CODIGO DE BARRAS', type: 'text' },
+          { id: 'SKU', name: 'SKU', type: 'text' },
+          { id: 'MARCA', name: 'MARCA', type: 'text' },
+          { id: 'CATEGORIA', name: 'CATEGORIA', type: 'text' },
+          { id: 'SUBCATEGORÍA', name: 'SUBCATEGORÍA', type: 'text' },
+          { id: 'USO', name: 'USO', type: 'text' },
+          { id: 'SUB-USO', name: 'SUB-USO', type: 'text' },
+          { id: 'TENDENCIA', name: 'TENDENCIA', type: 'text' },
+          { id: 'TEXTURA', name: 'TEXTURA', type: 'text' },
+          { id: 'EVENTO', name: 'EVENTO', type: 'text' },
+          { id: 'FAMILIA', name: 'FAMILIA', type: 'text' },
+          { id: 'MODELO (NOMBRE COMÚN)', name: 'MODELO (NOMBRE COMÚN)', type: 'text' },
+          { id: 'ESTRUCTURA', name: 'ESTRUCTURA', type: 'text' },
+          { id: 'MATERIAL', name: 'MATERIAL', type: 'text' },
+          { id: 'COLOR', name: 'COLOR', type: 'text' },
+          { id: 'TALLA', name: 'TALLA', type: 'text' },
+          { id: 'PRECIO', name: 'PRECIO', type: 'number' },
+          { id: 'DESCRIPCIÓN', name: 'DESCRIPCIÓN', type: 'text' }
+        ],
+        groups: []
+      },
+
+      // Group and Row Actions
+      addRowToGroup: (tableId, groupId, row) => {
+        const { productsByCategory, selectedCategory } = get();
+        if (!selectedCategory) return;
+        
+        const categoryProducts = productsByCategory[selectedCategory] || {};
+        const groupProducts = categoryProducts[groupId] || [];
+        
+        const updatedGroupProducts = [...groupProducts, row];
+        const updatedCategoryProducts = {
+          ...categoryProducts,
+          [groupId]: updatedGroupProducts
+        };
+        const updatedProductsByCategory = {
+          ...productsByCategory,
+          [selectedCategory]: updatedCategoryProducts
+        };
+        
+        set({ productsByCategory: updatedProductsByCategory });
+      },
+
+      addGroup: (tableId, group) => {
+        const { productsByCategory, selectedCategory } = get();
+        if (!selectedCategory) return;
+        
+        const categoryProducts = productsByCategory[selectedCategory] || {};
+        const updatedCategoryProducts = {
+          ...categoryProducts,
+          [group.id]: group.rows || []
+        };
+        const updatedProductsByCategory = {
+          ...productsByCategory,
+          [selectedCategory]: updatedCategoryProducts
+        };
+        
+        set({ productsByCategory: updatedProductsByCategory });
+      },
+
+      // Modal Actions
+      setIsAddingProduct: (isAdding) => set({ isAddingProduct: isAdding }),
+      setIsAddingColumn: (isAdding) => set({ isAddingColumn: isAdding }),
+      setIsAddingGroup: (isAdding) => set({ isAddingGroup: isAdding }),
+      setIsEditingGroup: (isEditing) => set({ isEditingGroup: isEditing }),
 
       // Image Viewer
       isImageViewerOpen: false,
@@ -171,10 +273,21 @@ const useStore = create(
         user: state.user,
         isAuthenticated: state.isAuthenticated,
         currentView: state.currentView,
-        selectedCategory: state.selectedCategory
+        selectedCategory: state.selectedCategory,
+        selectedSeason: state.selectedSeason,
+        selectedRows: state.selectedRows
       }),
       onRehydrateStorage: () => (state) => {
-        // ... (mantener lógica de rehidratación solo para los nuevos estados)
+        // Asegurar que selectedRows sea siempre un Set válido
+        if (state && state.selectedRows) {
+          // Si selectedRows existe pero no es un Set, convertirlo
+          if (!(state.selectedRows instanceof Set)) {
+            state.selectedRows = new Set(Array.isArray(state.selectedRows) ? state.selectedRows : []);
+          }
+        } else {
+          // Si no existe, inicializar como Set vacío
+          state.selectedRows = new Set();
+        }
       }
     }
   )

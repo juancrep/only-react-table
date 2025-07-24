@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../../store/useStore';
 import { 
   ChevronDownIcon, 
@@ -6,7 +6,9 @@ import {
   ChevronDoubleRightIcon,
   ChevronDoubleDownIcon,
   PencilIcon,
-  TrashIcon
+  TrashIcon,
+  PlusIcon,
+  DocumentPlusIcon
 } from '@heroicons/react/24/outline';
 
 const GalleryView = () => {
@@ -15,6 +17,10 @@ const GalleryView = () => {
     productsLoading,
     productsError,
     selectedCategory,
+    selectedSeason: storeSelectedSeason,
+    setSelectedSeason,
+    setIsAddingProduct,
+    setIsAddingColumn,
     openImageViewer,
     setEditingRow,
     deleteRow
@@ -22,7 +28,6 @@ const GalleryView = () => {
   
   const [expandedGroups, setExpandedGroups] = useState(new Set());
   const [allExpanded, setAllExpanded] = useState(false);
-  const [selectedSeason, setSelectedSeason] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
 
   // Loader
@@ -55,6 +60,38 @@ const GalleryView = () => {
   // Extraer valores únicos de NUMTEMPORADA
   const uniqueSeasons = [...new Set(allRows.map(row => row.NUMTEMPORADA || row.numTemporada || row.numtemporada).filter(Boolean))].sort();
 
+  // Debug logs
+  console.log('GalleryView Debug:', {
+    selectedCategory,
+    selectedSeason: storeSelectedSeason,
+    uniqueSeasons,
+    totalProducts: allRows.length,
+    categoryGroups: Object.keys(categoryGroups)
+  });
+
+  // Debug: verificar campos de temporada en los primeros productos
+  if (allRows.length > 0) {
+    const firstProduct = allRows[0];
+    console.log('First product season fields:', {
+      NUMTEMPORADA: firstProduct.NUMTEMPORADA,
+      numTemporada: firstProduct.numTemporada,
+      numtemporada: firstProduct.numtemporada,
+      allFields: Object.keys(firstProduct).filter(key => key.toLowerCase().includes('temporada')),
+      allFields: Object.keys(firstProduct)
+    });
+    
+    // Verificar si hay algún campo que contenga "temporada" en cualquier formato
+    const seasonFields = Object.keys(firstProduct).filter(key => 
+      key.toLowerCase().includes('temporada') || 
+      key.toLowerCase().includes('season') ||
+      key.toLowerCase().includes('temp')
+    );
+    console.log('All possible season fields:', seasonFields);
+    
+    // Mostrar todos los campos del primer producto para debug
+    console.log('All fields in first product:', Object.keys(firstProduct));
+  }
+
   // Función para buscar en todos los campos de un producto
   const searchInProduct = (product, searchTerm) => {
     if (!searchTerm) return true;
@@ -66,15 +103,44 @@ const GalleryView = () => {
     });
   };
 
+  // Justo antes de filtrar los grupos:
+  const effectiveSeason = storeSelectedSeason || uniqueSeasons[0] || '';
+
+  console.log('GalleryView - Filtering with:', {
+    selectedSeason: storeSelectedSeason,
+    uniqueSeasons,
+    effectiveSeason,
+    totalGroups: Object.keys(categoryGroups).length
+  });
+
   // Filtrar grupos por temporada y búsqueda
   const filteredGroups = Object.entries(categoryGroups).map(([groupName, products]) => {
     let filteredRows = products;
     
-    // Filtrar por temporada
-    if (selectedSeason) {
-      filteredRows = filteredRows.filter(row => 
-        (row.NUMTEMPORADA || row.numTemporada || row.numtemporada) === selectedSeason
-      );
+    // Debug log para cada grupo
+    console.log(`Filtering group ${groupName}:`, {
+      originalProducts: products.length,
+      effectiveSeason,
+      productsWithSeason: products.filter(row => 
+        (row.NUMTEMPORADA || row.numTemporada || row.numtemporada) === effectiveSeason
+      ).length
+    });
+    
+    // Filtrar por temporada (siempre aplica)
+    if (effectiveSeason) {
+      filteredRows = filteredRows.filter(row => {
+        const rowSeason = row.NUMTEMPORADA || row.numTemporada || row.numtemporada;
+        const matches = rowSeason === effectiveSeason;
+        if (!matches && products.length > 0) {
+          console.log(`Season mismatch in group ${groupName}:`, {
+            rowSeason,
+            effectiveSeason,
+            matches,
+            rowId: row.id || 'no-id'
+          });
+        }
+        return matches;
+      });
     }
     
     // Filtrar por búsqueda
@@ -82,16 +148,26 @@ const GalleryView = () => {
       filteredRows = filteredRows.filter(row => searchInProduct(row, searchTerm));
     }
     
-    return {
+    const result = {
       id: groupName,
       name: groupName,
       rows: filteredRows,
       foto: filteredRows[0]?.foto?.[0] || '',
       additionalPhotos: filteredRows[0]?.fotoAdicional || []
     };
+    
+    console.log(`Group ${groupName} result:`, {
+      filteredRows: filteredRows.length,
+      hasRows: filteredRows.length > 0
+    });
+    
+    return result;
   }).filter(group => group.rows.length > 0);
 
   const groups = filteredGroups;
+
+  // Ordenar los grupos de manera descendente por nombre
+  const sortedGroups = [...groups].sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: 'base' }));
 
   const toggleGroup = (groupId) => {
     const newExpanded = new Set(expandedGroups);
@@ -146,67 +222,78 @@ const GalleryView = () => {
   };
 
   const getAdditionalImages = (group) => {
-    const images = [];
-    group.rows.forEach(product => {
-      // Intentar diferentes formas de acceder a las imágenes
-      if (product.foto && product.foto[0]) {
-        images.push(product.foto[0]);
-      } else if (product.FOTO) {
-        images.push(product.FOTO);
-      } else if (product.foto && typeof product.foto === 'string') {
-        images.push(product.foto);
-      }
-      
-      if (product.fotoAdicional) {
-        const additionalPhotos = Array.isArray(product.fotoAdicional) 
-          ? product.fotoAdicional 
-          : [product.fotoAdicional];
-        images.push(...additionalPhotos);
-      } else if (product['FOTOS ADICIONALES']) {
-        const additionalPhotos = Array.isArray(product['FOTOS ADICIONALES']) 
-          ? product['FOTOS ADICIONALES'] 
-          : [product['FOTOS ADICIONALES']];
-        images.push(...additionalPhotos);
-      }
-    });
-    return images.slice(0, 3); // Limit to 3 additional images
+    // Usar solo el primer producto del grupo, igual que en GridView
+    const firstProduct = group.rows[0];
+    if (!firstProduct) return [];
+    if (firstProduct.fotoAdicional && Array.isArray(firstProduct.fotoAdicional)) {
+      return firstProduct.fotoAdicional;
+    }
+    if (firstProduct.fotoAdicional && typeof firstProduct.fotoAdicional === 'string') {
+      return firstProduct.fotoAdicional.split(',').map(img => img.trim()).filter(Boolean);
+    }
+    if (firstProduct['FOTOS ADICIONALES'] && Array.isArray(firstProduct['FOTOS ADICIONALES'])) {
+      return firstProduct['FOTOS ADICIONALES'];
+    }
+    if (firstProduct['FOTOS ADICIONALES'] && typeof firstProduct['FOTOS ADICIONALES'] === 'string') {
+      return firstProduct['FOTOS ADICIONALES'].split(',').map(img => img.trim()).filter(Boolean);
+    }
+    return [];
   };
 
   return (
-    <div className="p-6">
+    <div className="p-4">
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center space-x-4">
-          <h1 className="text-xl font-bold text-gray-900">Vista de Galería</h1>
+        <div className="flex items-center space-x-3">
+          <h1 className="text-xl-standard font-bold text-gray-900">Productos [GALERIA]</h1>
+          <span className="text-standard text-gray-500">
+            {groups.length} grupos • {groups.reduce((total, group) => total + group.rows.length, 0)} productos
+          </span>
           <button
             onClick={toggleAllGroups}
-            className="inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+            className="inline-flex items-center px-2 py-1 text-standard font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
           >
             {allExpanded ? (
               <>
-                <ChevronDoubleDownIcon className="h-4 w-4 mr-2" />
+                <ChevronDoubleDownIcon className="h-3 w-3 mr-1" />
                 Contraer Todo
               </>
             ) : (
               <>
-                <ChevronDoubleRightIcon className="h-4 w-4 mr-2" />
+                <ChevronDoubleRightIcon className="h-3 w-3 mr-1" />
                 Expandir Todo
               </>
             )}
           </button>
-          <span className="text-sm text-gray-500">
+          <span className="text-standard text-gray-500">
             {expandedGroups.size} de {groups.length} grupos expandidos
           </span>
+        </div>
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setIsAddingColumn(true)}
+            className="inline-flex items-center px-4 py-2 border border-gray-300 text-standard font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+          >
+            <DocumentPlusIcon className="h-4 w-4 mr-2" />
+            Agregar Columna
+          </button>
+          <button
+            onClick={() => setIsAddingProduct(true)}
+            className="inline-flex items-center px-4 py-2 border border-transparent text-standard font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+          >
+            <PlusIcon className="h-4 w-4 mr-2" />
+            Agregar Producto
+          </button>
         </div>
       </div>
 
       {/* Filtros de Búsqueda y Temporada */}
-      <div className="mb-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+      <div className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
         <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-6">
+          <div className="flex items-center space-x-4">
             {/* Caja de Búsqueda */}
             <div className="flex flex-col">
-              <label className="text-sm font-medium text-gray-700 mb-2">
+              <label className="text-standard font-medium text-gray-700 mb-1">
                 Buscar en todos los campos:
               </label>
               <div className="relative">
@@ -215,7 +302,7 @@ const GalleryView = () => {
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Buscar productos..."
-                  className="w-64 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  className="w-56 px-2 py-1 border border-gray-300 rounded-md text-standard focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
                 />
                 {searchTerm && (
                   <button
@@ -231,15 +318,15 @@ const GalleryView = () => {
             {/* Filtro de Temporada */}
             {uniqueSeasons.length > 0 && (
               <div className="flex flex-col">
-                <label className="text-sm font-medium text-gray-700 mb-2">
+                <label className="text-standard font-medium text-gray-700 mb-1">
                   Filtrar por Temporada:
                 </label>
                 <select
-                  value={selectedSeason}
+                  value={storeSelectedSeason}
                   onChange={(e) => setSelectedSeason(e.target.value)}
-                  className="w-48 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  className="w-40 px-2 py-1 border border-gray-300 rounded-md text-standard focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  required
                 >
-                  <option value="">Todas las temporadas</option>
                   {uniqueSeasons.map((season) => (
                     <option key={season} value={season}>
                       {season}
@@ -250,14 +337,14 @@ const GalleryView = () => {
             )}
 
             {/* Botón de limpiar filtros */}
-            {(searchTerm || selectedSeason) && (
+            {(searchTerm || storeSelectedSeason) && (
               <div className="flex items-end">
                 <button
                   onClick={() => {
                     setSearchTerm('');
                     setSelectedSeason('');
                   }}
-                  className="px-3 py-2 text-sm text-gray-600 hover:text-gray-800 underline"
+                  className="px-2 py-1 text-standard text-gray-600 hover:text-gray-800 underline"
                 >
                   Limpiar todos los filtros
                 </button>
@@ -266,24 +353,24 @@ const GalleryView = () => {
           </div>
 
           {/* Estado de filtros activos */}
-          <div className="text-sm text-gray-600">
+          <div className="text-standard text-gray-600">
             {searchTerm && (
-              <span className="mr-4">
+              <span className="mr-3">
                 Búsqueda: <span className="font-medium">"{searchTerm}"</span>
               </span>
             )}
-            {selectedSeason && (
+            {effectiveSeason && (
               <span>
-                Temporada: <span className="font-medium">{selectedSeason}</span>
+                Temporada: <span className="font-medium">{effectiveSeason}</span>
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* Product Groups */}
-      <div className="space-y-6">
-        {groups.map((group) => {
+      {/* Product Groups - Grid de 4 columnas que se extiende en toda la pantalla */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+        {sortedGroups.map((group) => {
           const isExpanded = expandedGroups.has(group.id);
           const representativeImage = getRepresentativeImage(group);
           const additionalImages = getAdditionalImages(group);
@@ -292,28 +379,28 @@ const GalleryView = () => {
             <div key={group.id} className="bg-white border border-gray-200 rounded-lg overflow-hidden">
               {/* Group Header */}
               <div 
-                className="p-4 cursor-pointer hover:bg-gray-50 border-b border-gray-200"
+                className="p-2 cursor-pointer hover:bg-gray-50 border-b border-gray-200"
                 onClick={() => toggleGroup(group.id)}
               >
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
+                  <div className="flex items-center space-x-2">
                     {isExpanded ? (
-                      <ChevronDownIcon className="h-5 w-5 text-gray-500" />
+                      <ChevronDownIcon className="h-4 w-4 text-gray-500" />
                     ) : (
-                      <ChevronRightIcon className="h-5 w-5 text-gray-500" />
+                      <ChevronRightIcon className="h-4 w-4 text-gray-500" />
                     )}
                     <div>
                       <div className="flex items-center space-x-2">
-                        <span className="text-xs font-medium text-gray-900">
+                        <span className="text-small font-medium text-gray-900">
                           {group.rows.length} productos
                         </span>
                         {selectedCategory && (
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-pink-100 text-pink-800">
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-small font-medium bg-pink-100 text-pink-800">
                             {selectedCategory}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-gray-600 mt-1">
+                      <p className="text-small text-gray-600">
                         {group.name}
                       </p>
                     </div>
@@ -322,14 +409,14 @@ const GalleryView = () => {
               </div>
 
               {/* Group Content: Always show photos, only show details if expanded */}
-              <div className="p-4">
-                <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+              <div className="p-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {/* Representative Photo */}
-                  <div className="lg:col-span-1">
-                    <h3 className="text-sm font-medium text-gray-700 mb-3">Foto</h3>
+                  <div>
+                    <h3 className="text-standard font-medium text-gray-700 mb-2">Foto</h3>
                     {representativeImage ? (
                       <div 
-                        className="relative w-32 h-32 bg-gray-100 rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity border border-black"
+                        className="relative w-20 h-20 bg-gray-100 rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity border border-black"
                         onClick={() => handleImageClick([representativeImage], 0)}
                       >
                         <img
@@ -339,21 +426,21 @@ const GalleryView = () => {
                         />
                       </div>
                     ) : (
-                      <div className="w-32 h-32 bg-gray-100 rounded-lg flex items-center justify-center border border-black">
-                        <span className="text-gray-400 text-xs">Sin imagen</span>
+                      <div className="w-20 h-20 bg-gray-100 rounded-lg flex items-center justify-center border border-black">
+                        <span className="text-gray-400 text-small">Sin imagen</span>
                       </div>
                     )}
                   </div>
 
                   {/* Additional Photos */}
-                  <div className="lg:col-span-3">
-                    <h3 className="text-sm font-medium text-gray-700 mb-3">Fotos Adicionales</h3>
-                    <div className="flex space-x-3">
+                  <div>
+                    <h3 className="text-standard font-medium text-gray-700 mb-2">Fotos Adicionales</h3>
+                    <div className="flex space-x-1">
                       {additionalImages.length > 0 ? (
                         additionalImages.map((image, index) => (
                           <div
                             key={index}
-                            className="relative w-24 h-24 bg-gray-100 rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity flex-shrink-0 border border-black"
+                            className="relative w-16 h-16 bg-gray-100 rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity flex-shrink-0 border border-black"
                             onClick={() => handleImageClick(additionalImages, index)}
                           >
                             <img
@@ -364,8 +451,8 @@ const GalleryView = () => {
                           </div>
                         ))
                       ) : (
-                        <div className="w-24 h-24 bg-gray-100 rounded-lg flex items-center justify-center border border-black">
-                          <span className="text-gray-400 text-xs">Sin fotos</span>
+                        <div className="w-16 h-16 bg-gray-100 rounded-lg flex items-center justify-center border border-black">
+                          <span className="text-gray-400 text-small">Sin fotos</span>
                         </div>
                       )}
                     </div>
@@ -374,14 +461,14 @@ const GalleryView = () => {
 
                 {/* Product Details: Only if expanded */}
                 {isExpanded && (
-                  <div className="mt-6">
-                    <h3 className="text-sm font-medium text-gray-700 mb-3">Productos del Grupo</h3>
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                  <div className="mt-3">
+                    <h3 className="text-standard font-medium text-gray-700 mb-2">Productos del Grupo</h3>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-1.5">
                       {group.rows.map((product) => (
-                        <div key={product.id} className="bg-gray-50 rounded-lg p-3 border border-gray-200">
-                          <div className="space-y-1">
+                        <div key={product.id} className="bg-gray-50 rounded-lg p-1.5 border border-gray-200">
+                          <div className="space-y-0.5">
                             {/* Product Information */}
-                            <div className="space-y-1 text-xs">
+                            <div className="space-y-0.5 text-small">
                               <div className="flex justify-between">
                                 <span className="text-gray-600 font-medium">REF:</span>
                                 <span className="text-gray-900 truncate">{product['COD. REF. PROVEE.'] || product.codRefProvee || 'N/A'}</span>
@@ -412,17 +499,17 @@ const GalleryView = () => {
                               )}
                             </div>
                             {/* Action Buttons */}
-                            <div className="flex justify-end space-x-1 pt-2">
+                            <div className="flex justify-end space-x-1 pt-0.5">
                               <button
                                 onClick={() => handleEditProduct(product)}
-                                className="text-blue-600 hover:text-blue-900 p-1"
+                                className="text-blue-600 hover:text-blue-900 p-0.5"
                                 title="Editar producto"
                               >
                                 <PencilIcon className="h-3 w-3" />
                               </button>
                               <button
                                 onClick={() => handleDeleteProduct(product.id, group.id)}
-                                className="text-red-600 hover:text-red-900 p-1"
+                                className="text-red-600 hover:text-red-900 p-0.5"
                                 title="Eliminar producto"
                               >
                                 <TrashIcon className="h-3 w-3" />
@@ -441,10 +528,10 @@ const GalleryView = () => {
       </div>
 
       {groups.length === 0 && (
-        <div className="text-center py-12">
-          <div className="text-gray-400 text-6xl mb-4">📷</div>
-          <h3 className="text-lg font-medium text-gray-900 mb-2">No hay grupos de productos</h3>
-          <p className="text-gray-500">
+        <div className="text-center py-8">
+          <div className="text-gray-400 text-4xl mb-3">📷</div>
+          <h3 className="text-large font-medium text-gray-900 mb-1">No hay grupos de productos</h3>
+          <p className="text-standard text-gray-500">
             {selectedCategory 
               ? `No se encontraron productos en la categoría "${selectedCategory}"`
               : 'Selecciona una categoría para ver los productos'

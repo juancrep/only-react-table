@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../../store/useStore';
 import { 
   PlusIcon, 
@@ -9,7 +9,8 @@ import {
   ChevronRightIcon,
   DocumentPlusIcon,
   ChevronDoubleDownIcon,
-  ChevronDoubleRightIcon
+  ChevronDoubleRightIcon,
+  ArrowDownTrayIcon
 } from '@heroicons/react/24/outline';
 
 const GridView = () => {
@@ -27,14 +28,34 @@ const GridView = () => {
     setIsAddingProduct,
     setIsAddingColumn,
     openImageViewer,
-    deleteRow
+    deleteRow,
+    selectedSeason: storeSelectedSeason
   } = useStore();
 
   const [expandedGroups, setExpandedGroups] = useState(new Set());
   const [sortColumn, setSortColumn] = useState('');
   const [sortDirection, setSortDirection] = useState('asc');
-  const [selectedSeason, setSelectedSeason] = useState('');
+  // Calcula uniqueSeasons antes del useState
+  const categoryGroups = productsByCategory[selectedCategory] || {};
+  const filteredGroups = Object.entries(categoryGroups).map(([groupName, products]) => ({
+    id: groupName,
+    name: groupName,
+    rows: products,
+    foto: products[0]?.foto?.[0] || '',
+    additionalPhotos: products[0]?.fotoAdicional || []
+  }));
+  const allRows = filteredGroups.flatMap(group => group.rows);
+  const uniqueSeasons = [...new Set(allRows.map(row => row.NUMTEMPORADA || row.numTemporada || row.numtemporada).filter(Boolean))].sort();
+
+  // Inicializa selectedSeason SOLO con el valor del store (no cambia si uniqueSeasons cambia)
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Verificar que selectedRows se inicialice correctamente
+  useEffect(() => {
+    if (selectedRows && !(selectedRows instanceof Set)) {
+      clearRowSelection();
+    }
+  }, [selectedRows, clearRowSelection]);
 
   // Loader
   if (productsLoading) {
@@ -58,19 +79,16 @@ const GridView = () => {
       </div>
     );
   }
-  // Transformar productsByCategory[selectedCategory] en grupos
-  const categoryGroups = productsByCategory[selectedCategory] || {};
-  const filteredGroups = Object.entries(categoryGroups).map(([groupName, products]) => ({
-    id: groupName,
-    name: groupName,
-    rows: products,
-    foto: products[0]?.foto?.[0] || '',
-    additionalPhotos: products[0]?.fotoAdicional || []
-  }));
-  const allRows = filteredGroups.flatMap(group => group.rows);
-
-  // Extraer valores únicos de NUMTEMPORADA
-  const uniqueSeasons = [...new Set(allRows.map(row => row.NUMTEMPORADA || row.numTemporada || row.numtemporada).filter(Boolean))].sort();
+  
+  // Función para convertir camelCase a texto legible
+  const formatColumnName = (columnName) => {
+    // Si ya está todo en mayúsculas, no lo toques
+    if (columnName === columnName.toUpperCase()) return columnName;
+    // Si tiene guion bajo, sepáralo
+    if (columnName.includes('_')) return columnName.replace(/_/g, ' ').toUpperCase();
+    // Si es camelCase, sepáralo
+    return columnName.replace(/([A-Z])/g, ' $1').toUpperCase().trim();
+  };
 
   // Función para buscar en todos los campos de un producto
   const searchInProduct = (product, searchTerm) => {
@@ -83,14 +101,17 @@ const GridView = () => {
     });
   };
 
+  // Justo antes de filtrar los grupos:
+  const effectiveSeason = storeSelectedSeason || uniqueSeasons[0] || '';
+
   // Filtrar grupos por temporada y búsqueda
   const filteredGroupsBySeasonAndSearch = filteredGroups.map(group => {
     let filteredRows = group.rows;
     
-    // Filtrar por temporada
-    if (selectedSeason) {
+    // Filtrar por temporada (siempre aplica)
+    if (effectiveSeason) {
       filteredRows = filteredRows.filter(row => 
-        (row.NUMTEMPORADA || row.numTemporada || row.numtemporada) === selectedSeason
+        (row.NUMTEMPORADA || row.numTemporada || row.numtemporada) === effectiveSeason
       );
     }
     
@@ -104,8 +125,6 @@ const GridView = () => {
       rows: filteredRows
     };
   }).filter(group => group.rows.length > 0);
-
-  console.log('Filtered Groups:', filteredGroupsBySeasonAndSearch.length, 'All Rows:', allRows.length);
 
   const handleSort = (columnId) => {
     if (sortColumn === columnId) {
@@ -262,6 +281,271 @@ const GridView = () => {
   const columnsToRemove = ['ID', 'id', 'NAME', 'name', 'GRUPO', 'grupo', 'FOTO', 'foto', 'FOTOADICIONAL', 'fotoadicional', 'fotoAdicional', 'FotoAdicional'];
   const dynamicColumns = allColumns.filter(col => !fixedColumns.includes(col) && !columnsToRemove.includes(col));
 
+  // Función para obtener el valor de la columna COLOR (3 primeros caracteres de COLOR FINAL)
+  const getColorValue = (row) => {
+    const colorFinal = row['COLOR FINAL'] || row['colorFinal'] || row['color_final'] || '';
+    if (!colorFinal || colorFinal === '-') return '-';
+    return colorFinal.substring(0, 3).toUpperCase();
+  };
+
+  // Función para insertar la columna COLOR después de ADAPTABLE A BASTÓN
+  const insertColorColumnAfterAdaptable = (columns) => {
+    const adaptableIndex = columns.findIndex(col => 
+      col.toLowerCase().includes('adaptable') || 
+      col.toLowerCase().includes('bastón') || 
+      col.toLowerCase().includes('baston')
+    );
+    
+    if (adaptableIndex !== -1) {
+      // Insertar COLOR después de ADAPTABLE A BASTÓN
+      const newColumns = [...columns];
+      newColumns.splice(adaptableIndex + 1, 0, 'COLOR');
+      return newColumns;
+    }
+    
+    // Si no encuentra ADAPTABLE A BASTÓN, agregar COLOR al final
+    return [...columns, 'COLOR'];
+  };
+
+  // Aplicar la inserción de la columna COLOR
+  const dynamicColumnsWithColor = insertColorColumnAfterAdaptable(dynamicColumns);
+
+  // Función para exportar a CSV
+  const exportToCSV = () => {
+    // Preparar los datos para exportar
+    const csvData = [];
+    
+    // Agregar encabezados
+    const headers = [
+      'GRUPO',
+      'COD. REF. PROVEE.',
+      'CODIGO INTERNO NEG',
+      'CODIGO DE BARRAS',
+      'SKU',
+      'MARCA',
+      'CATEGORIA',
+      'SUBCATEGORÍA',
+      'USO',
+      'SUB-USO',
+      'TENDENCIA',
+      'TEXTURA',
+      'EVENTO',
+      'FAMILIA',
+      'MODELO (NOMBRE COMÚN)',
+      'ESTRUCTURA',
+      'MATERIAL',
+      'COLOR',
+      'TALLA',
+      'PRECIO',
+      'DESCRIPCIÓN'
+    ];
+    
+    // Agregar columnas dinámicas (excluyendo COLOR que ya está en headers)
+    const additionalHeaders = dynamicColumnsWithColor
+      .filter(col => col !== 'COLOR')
+      .map(col => formatColumnName(col));
+    
+    const allHeaders = [...headers, ...additionalHeaders];
+    csvData.push(allHeaders);
+    
+    // Agregar datos de cada fila
+    filteredGroupsSorted.forEach(group => {
+      group.rows.forEach(row => {
+        const rowData = [
+          group.name, // GRUPO
+          row['COD. REF. PROVEE.'] || row.codRefProvee || '',
+          row['CODIGO INTERNO NEG'] || row.codigoInterno || '',
+          row['CODIGO DE BARRAS'] || row.codigoBarras || '',
+          row.SKU || row.sku || '',
+          row.MARCA || row.marca || '',
+          row.CATEGORIA || row.categoria || '',
+          row['SUBCATEGORÍA'] || row.subcategoria || '',
+          row.USO || row.uso || '',
+          row['SUB-USO'] || row.subUso || '',
+          row.TENDENCIA || row.tendencia || '',
+          row.TEXTURA || row.textura || '',
+          row.EVENTO || row.evento || '',
+          row.FAMILIA || row.familia || '',
+          row['MODELO (NOMBRE COMÚN)'] || row.modelo || '',
+          row.ESTRUCTURA || row.estructura || '',
+          row.MATERIAL || row.material || '',
+          getColorValue(row), // COLOR (3 primeros caracteres de COLOR FINAL)
+          row.TALLA || row.talla || '',
+          row.PRECIO || row.precio || '',
+          row.DESCRIPCIÓN || row.descripcion || ''
+        ];
+        
+        // Agregar datos de columnas dinámicas
+        dynamicColumnsWithColor
+          .filter(col => col !== 'COLOR')
+          .forEach(col => {
+            let value = row[col] || '';
+            
+            // Mapeo especial para campos específicos
+            if (col.toLowerCase() === 'proveedor') {
+              value = row['desarrollo'] || row['DESARROLLO'] || '';
+            } else if (col.toLowerCase() === 'categoria') {
+              value = row['categoria'] || row['Categoria'] || row['CATEGORIA'] || row['category'] || '';
+            } else if (col.toLowerCase() === 'subcategoria') {
+              value = row['subcategoria'] || row['subCategoria'] || row['SubCategoria'] || row['SUBCATEGORIA'] || row['subcategory'] || '';
+            }
+            
+            rowData.push(value);
+          });
+        
+        csvData.push(rowData);
+      });
+    });
+    
+    // Convertir a CSV
+    const csvContent = csvData.map(row => 
+      row.map(cell => {
+        // Escapar comillas y envolver en comillas si contiene comas o saltos de línea
+        const escaped = String(cell).replace(/"/g, '""');
+        if (escaped.includes(',') || escaped.includes('\n') || escaped.includes('"')) {
+          return `"${escaped}"`;
+        }
+        return escaped;
+      }).join(',')
+    ).join('\n');
+    
+    // Crear y descargar el archivo
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `productos_${selectedCategory}_${new Date().toISOString().split('T')[0]}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Función para exportar solo las filas seleccionadas a CSV
+  const exportSelectedRowsToCSV = () => {
+    if (selectedRows.size === 0) {
+      alert('Selecciona al menos un producto para exportar');
+      return;
+    }
+
+    // Preparar los datos para exportar
+    const csvData = [];
+    
+    // Agregar encabezados
+    const headers = [
+      'GRUPO',
+      'COD. REF. PROVEE.',
+      'CODIGO INTERNO NEG',
+      'CODIGO DE BARRAS',
+      'SKU',
+      'MARCA',
+      'CATEGORIA',
+      'SUBCATEGORÍA',
+      'USO',
+      'SUB-USO',
+      'TENDENCIA',
+      'TEXTURA',
+      'EVENTO',
+      'FAMILIA',
+      'MODELO (NOMBRE COMÚN)',
+      'ESTRUCTURA',
+      'MATERIAL',
+      'COLOR',
+      'TALLA',
+      'PRECIO',
+      'DESCRIPCIÓN'
+    ];
+    
+    // Agregar columnas dinámicas (excluyendo COLOR que ya está en headers)
+    const additionalHeaders = dynamicColumnsWithColor
+      .filter(col => col !== 'COLOR')
+      .map(col => formatColumnName(col));
+    
+    const allHeaders = [...headers, ...additionalHeaders];
+    csvData.push(allHeaders);
+    
+    // Agregar datos solo de las filas seleccionadas
+    filteredGroupsSorted.forEach(group => {
+      group.rows.forEach(row => {
+        if (selectedRows.has(row.id)) {
+          const rowData = [
+            group.name, // GRUPO
+            row['COD. REF. PROVEE.'] || row.codRefProvee || '',
+            row['CODIGO INTERNO NEG'] || row.codigoInterno || '',
+            row['CODIGO DE BARRAS'] || row.codigoBarras || '',
+            row.SKU || row.sku || '',
+            row.MARCA || row.marca || '',
+            row.CATEGORIA || row.categoria || '',
+            row['SUBCATEGORÍA'] || row.subcategoria || '',
+            row.USO || row.uso || '',
+            row['SUB-USO'] || row.subUso || '',
+            row.TENDENCIA || row.tendencia || '',
+            row.TEXTURA || row.textura || '',
+            row.EVENTO || row.evento || '',
+            row.FAMILIA || row.familia || '',
+            row['MODELO (NOMBRE COMÚN)'] || row.modelo || '',
+            row.ESTRUCTURA || row.estructura || '',
+            row.MATERIAL || row.material || '',
+            getColorValue(row), // COLOR (3 primeros caracteres de COLOR FINAL)
+            row.TALLA || row.talla || '',
+            row.PRECIO || row.precio || '',
+            row.DESCRIPCIÓN || row.descripcion || ''
+          ];
+          
+          // Agregar datos de columnas dinámicas
+          dynamicColumnsWithColor
+            .filter(col => col !== 'COLOR')
+            .forEach(col => {
+              let value = row[col] || '';
+              
+              // Mapeo especial para campos específicos
+              if (col.toLowerCase() === 'proveedor') {
+                value = row['desarrollo'] || row['DESARROLLO'] || '';
+              } else if (col.toLowerCase() === 'categoria') {
+                value = row['categoria'] || row['Categoria'] || row['CATEGORIA'] || row['category'] || '';
+              } else if (col.toLowerCase() === 'subcategoria') {
+                value = row['subcategoria'] || row['subCategoria'] || row['SubCategoria'] || row['SUBCATEGORIA'] || row['subcategory'] || '';
+              }
+              
+              rowData.push(value);
+            });
+          
+          csvData.push(rowData);
+        }
+      });
+    });
+    
+    // Convertir a CSV
+    const csvContent = csvData.map(row => 
+      row.map(cell => {
+        // Escapar comillas y envolver en comillas si contiene comas o saltos de línea
+        const escaped = String(cell).replace(/"/g, '""');
+        if (escaped.includes(',') || escaped.includes('\n') || escaped.includes('"')) {
+          return `"${escaped}"`;
+        }
+        return escaped;
+      }).join(',')
+    ).join('\n');
+    
+    // Crear y descargar el archivo
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(blob);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `productos_seleccionados_${selectedCategory}_${new Date().toISOString().split('T')[0]}.csv`);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Función temporal para limpiar el estado de selectedRows
+  const clearSelectedRowsState = () => {
+    clearRowSelection();
+    // También limpiar del localStorage si es necesario
+    localStorage.removeItem('mdp-app-state');
+  };
+
   // Ordenar los grupos de manera descendente por nombre
   const filteredGroupsSorted = [...filteredGroupsBySeasonAndSearch].sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true, sensitivity: 'base' }));
 
@@ -270,40 +554,45 @@ const GridView = () => {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center space-x-4">
-          <h2 className="text-xl font-bold text-gray-900">
-            Productos
+          <h2 className="text-xl-standard font-bold text-gray-900">
+            Productos [GRID]
           </h2>
-          <button
-            onClick={expandedGroups.size === filteredGroupsBySeasonAndSearch.length ? collapseAllGroups : expandAllGroups}
-            className="inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
-          >
-            {expandedGroups.size === filteredGroupsBySeasonAndSearch.length ? (
-              <>
-                <ChevronDoubleDownIcon className="h-4 w-4 mr-2" />
-                Contraer Todo
-              </>
-            ) : (
-              <>
-                <ChevronRightIcon className="h-4 w-4 mr-2" />
-                Expandir Todo
-              </>
-            )}
-          </button>
-          <span className="text-sm text-gray-500">
-            {expandedGroups.size} de {filteredGroupsBySeasonAndSearch.length} grupos expandidos
+          <span className="text-standard text-gray-500">
+            {filteredGroupsBySeasonAndSearch.length} grupos • {filteredGroupsBySeasonAndSearch.reduce((total, group) => total + group.rows.length, 0)} productos
           </span>
+          {/* Eliminar botón expandir/contraer todo y contador de grupos expandidos aquí */}
         </div>
         <div className="flex items-center space-x-2">
+          {selectedRows && selectedRows.size > 0 && (
+            <>
+              <span className="text-standard text-gray-500 px-2">
+                {selectedRows.size} seleccionado{selectedRows.size !== 1 ? 's' : ''}
+              </span>
+              <button
+                onClick={exportSelectedRowsToCSV}
+                className="inline-flex items-center px-4 py-2 border border-transparent text-standard font-medium rounded-md text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500"
+              >
+                <ArrowDownTrayIcon className="h-4 w-4 mr-2" />
+                Exportar Seleccionados
+              </button>
+              <button
+                onClick={clearRowSelection}
+                className="inline-flex items-center px-3 py-2 border border-gray-300 text-standard font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+              >
+                Limpiar
+              </button>
+            </>
+          )}
           <button
             onClick={() => setIsAddingColumn(true)}
-            className="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+            className="inline-flex items-center px-4 py-2 border border-gray-300 text-standard font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
           >
             <DocumentPlusIcon className="h-4 w-4 mr-2" />
             Agregar Columna
           </button>
           <button
             onClick={() => setIsAddingProduct(true)}
-            className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+            className="inline-flex items-center px-4 py-2 border border-transparent text-standard font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
           >
             <PlusIcon className="h-4 w-4 mr-2" />
             Agregar Producto
@@ -312,12 +601,12 @@ const GridView = () => {
       </div>
 
       {/* Filtros de Búsqueda y Temporada */}
-      <div className="mb-4 p-4 bg-gray-50 rounded-lg border border-gray-200">
+      <div className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
         <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-6">
+          <div className="flex items-center space-x-4">
             {/* Caja de Búsqueda */}
             <div className="flex flex-col">
-              <label className="text-sm font-medium text-gray-700 mb-2">
+              <label className="text-standard font-medium text-gray-700 mb-1">
                 Buscar en todos los campos:
               </label>
               <div className="relative">
@@ -326,7 +615,7 @@ const GridView = () => {
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="Buscar productos..."
-                  className="w-64 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  className="w-56 px-2 py-1 border border-gray-300 rounded-md text-standard focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
                 />
                 {searchTerm && (
                   <button
@@ -342,15 +631,15 @@ const GridView = () => {
             {/* Filtro de Temporada */}
             {uniqueSeasons.length > 0 && (
               <div className="flex flex-col">
-                <label className="text-sm font-medium text-gray-700 mb-2">
+                <label className="text-standard font-medium text-gray-700 mb-1">
                   Filtrar por Temporada:
                 </label>
                 <select
-                  value={selectedSeason}
-                  onChange={(e) => setSelectedSeason(e.target.value)}
-                  className="w-48 px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  value={storeSelectedSeason}
+                  onChange={e => useStore.getState().setSelectedSeason(e.target.value)}
+                  className="w-40 px-2 py-1 border border-gray-300 rounded-md text-standard focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+                  required
                 >
-                  <option value="">Todas las temporadas</option>
                   {uniqueSeasons.map((season) => (
                     <option key={season} value={season}>
                       {season}
@@ -361,14 +650,14 @@ const GridView = () => {
             )}
 
             {/* Botón de limpiar filtros */}
-            {(searchTerm || selectedSeason) && (
+            {(searchTerm || storeSelectedSeason) && (
               <div className="flex items-end">
                 <button
                   onClick={() => {
                     setSearchTerm('');
-                    setSelectedSeason('');
+                    useStore.getState().setSelectedSeason('');
                   }}
-                  className="px-3 py-2 text-sm text-gray-600 hover:text-gray-800 underline"
+                  className="px-2 py-1 text-standard text-gray-600 hover:text-gray-800 underline"
                 >
                   Limpiar todos los filtros
                 </button>
@@ -377,15 +666,15 @@ const GridView = () => {
           </div>
 
           {/* Estado de filtros activos */}
-          <div className="text-sm text-gray-600">
+          <div className="text-standard text-gray-600">
             {searchTerm && (
-              <span className="mr-4">
+              <span className="mr-3">
                 Búsqueda: <span className="font-medium">"{searchTerm}"</span>
               </span>
             )}
-            {selectedSeason && (
+            {effectiveSeason && (
               <span>
-                Temporada: <span className="font-medium">{selectedSeason}</span>
+                Temporada: <span className="font-medium">{effectiveSeason}</span>
               </span>
             )}
           </div>
@@ -399,73 +688,132 @@ const GridView = () => {
             <p className="text-gray-500">No hay productos para mostrar en esta categoría.</p>
           </div>
         ) : (
-          <table className="min-w-full bg-white border border-gray-200 rounded-lg">
-            <thead className="bg-black">
+          <table className="min-w-full bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
+            <thead className="bg-gradient-to-r from-purple-700 via-purple-800 to-blue-900">
               <tr>
-                <th className="px-4 py-3 text-left w-12 border border-gray-200"></th>
+                <th className="px-4 py-4 text-left w-12 border-r border-purple-300/50">
+                  <div className="flex items-center justify-center">
+                    <input
+                      type="checkbox"
+                      checked={isAllSelected}
+                      ref={(input) => {
+                        if (input) {
+                          input.indeterminate = isIndeterminate;
+                        }
+                      }}
+                      onChange={() => {
+                        if (isAllSelected) {
+                          clearRowSelection();
+                        } else {
+                          selectAllRows(allRows.map(row => row.id));
+                        }
+                      }}
+                      className="rounded border-purple-300 bg-purple-50 text-purple-600 focus:ring-purple-500"
+                    />
+                  </div>
+                </th>
                 {/* Encabezados fijos */}
                 {fixedColumns.map((column) => (
                   <th
                     key={column}
-                    className="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider border border-gray-200"
+                    className="px-4 py-4 text-left text-standard font-semibold text-white uppercase tracking-wider border-r border-purple-300/50 relative group"
                   >
-                    {column}
+                    <div className="flex items-center space-x-2">
+                      <span className="font-bold">{formatColumnName(column)}</span>
+                      {column === 'GRUPO' && (
+                        <div className="w-2 h-2 bg-purple-200 rounded-full opacity-80"></div>
+                      )}
+                      {column === 'FOTO' && (
+                        <div className="w-2 h-2 bg-purple-200 rounded-full opacity-80"></div>
+                      )}
+                      {column === 'FOTOS ADICIONALES' && (
+                        <div className="w-2 h-2 bg-purple-200 rounded-full opacity-80"></div>
+                      )}
+                    </div>
+                    <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-purple-300 to-purple-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200"></div>
                   </th>
                 ))}
                 {/* Encabezados dinámicos */}
-                {dynamicColumns.map((column) => (
+                {dynamicColumnsWithColor.map((column) => (
                   <th
                     key={column}
-                    className="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider border border-gray-200"
+                    className="px-4 py-4 text-left text-standard font-semibold text-white uppercase tracking-wider border-r border-purple-300/50 relative group cursor-pointer hover:bg-purple-500/60 transition-colors duration-200"
+                    onClick={() => handleSort(column)}
                   >
-                    {column.toLowerCase() === 'proveedor' ? 'DESARROLLO' : column}
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold">
+                        {column === 'COLOR' ? 'COLOR' : formatColumnName(column)}
+                      </span>
+                      <div className="flex flex-col">
+                        {sortColumn === column && (
+                          <div className="w-3 h-3">
+                            {sortDirection === 'asc' ? (
+                              <svg className="w-3 h-3 text-purple-200" fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M14.707 12.707a1 1 0 01-1.414 0L10 9.414l-3.293 3.293a1 1 0 01-1.414-1.414l4-4a1 1 0 011.414 0l4 4a1 1 0 010 1.414z" clipRule="evenodd" />
+                              </svg>
+                            ) : (
+                              <svg className="w-3 h-3 text-purple-200" fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clipRule="evenodd" />
+                              </svg>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-purple-300 to-purple-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200"></div>
                   </th>
                 ))}
-                <th className="px-4 py-3 text-left text-xs font-medium text-white uppercase tracking-wider w-24 border border-gray-200">
-                  Acciones
+                <th className="px-4 py-4 text-left text-standard font-semibold text-white uppercase tracking-wider w-24 relative group">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-bold">Acciones</span>
+                    <div className="w-2 h-2 bg-purple-200 rounded-full opacity-80"></div>
+                  </div>
+                  <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-gradient-to-r from-purple-300 to-purple-200 opacity-0 group-hover:opacity-100 transition-opacity duration-200"></div>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200">
+            <tbody className="divide-y divide-purple-100">
               {filteredGroupsSorted.map((group) => (
                 <React.Fragment key={group.id}>
                   {group.rows.map((row, rowIndex) => (
-                    <tr key={row.id} className="hover:bg-gray-50">
+                    <tr key={row.id} className="hover:bg-purple-50/50 transition-colors duration-150 border-b border-purple-100/50">
                       {/* Checkbox solo en la primera fila del grupo */}
                       {rowIndex === 0 && (
-                        <td className="px-4 py-3 border border-gray-200" rowSpan={group.rows.length}>
-                          <input
-                            type="checkbox"
-                            checked={group.rows.every(r => selectedRows.has(r.id))}
-                            ref={(input) => {
-                              if (input) {
-                                const checked = group.rows.every(r => selectedRows.has(r.id));
-                                const indeterminate = group.rows.some(r => selectedRows.has(r.id)) && !checked;
-                                input.indeterminate = indeterminate;
-                              }
-                            }}
-                            onChange={() => {
-                              const allSelected = group.rows.every(r => selectedRows.has(r.id));
-                              if (allSelected) {
-                                group.rows.forEach(r => toggleRowSelection(r.id));
-                              } else {
-                                group.rows.forEach(r => {
-                                  if (!selectedRows.has(r.id)) {
-                                    toggleRowSelection(r.id);
-                                  }
-                                });
-                              }
-                            }}
-                            className="rounded border-gray-300"
-                          />
+                        <td className="px-4 py-3 border-r border-purple-100/50" rowSpan={group.rows.length}>
+                          <div className="flex items-center justify-center">
+                            <input
+                              type="checkbox"
+                              checked={group.rows.every(r => selectedRows.has(r.id))}
+                              ref={(input) => {
+                                if (input) {
+                                  const checked = group.rows.every(r => selectedRows.has(r.id));
+                                  const indeterminate = group.rows.some(r => selectedRows.has(r.id)) && !checked;
+                                  input.indeterminate = indeterminate;
+                                }
+                              }}
+                              onChange={() => {
+                                const allSelected = group.rows.every(r => selectedRows.has(r.id));
+                                if (allSelected) {
+                                  group.rows.forEach(r => toggleRowSelection(r.id));
+                                } else {
+                                  group.rows.forEach(r => {
+                                    if (!selectedRows.has(r.id)) {
+                                      toggleRowSelection(r.id);
+                                    }
+                                  });
+                                }
+                              }}
+                              className="rounded border-purple-300 bg-purple-50 text-purple-600 focus:ring-purple-500 focus:ring-2"
+                            />
+                          </div>
                         </td>
                       )}
                       {/* GRUPO */}
                       {rowIndex === 0 && (
-                        <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200 font-medium" rowSpan={group.rows.length}>
+                        <td className="px-4 py-3 text-standard text-gray-900 border-r border-purple-100/50 font-medium bg-purple-25/30" rowSpan={group.rows.length}>
                           <div className="flex flex-col">
-                            <span>{group.name}</span>
-                            <span className="text-[11px] text-gray-500 font-normal mt-1 flex items-center gap-1">
+                            <span className="font-semibold text-purple-900">{group.name}</span>
+                            <span className="text-small text-purple-600 font-normal mt-1 flex items-center gap-1">
                               {group.rows.length} <span>productos</span>
                             </span>
                           </div>
@@ -473,9 +821,9 @@ const GridView = () => {
                       )}
                       {/* FOTO */}
                       {rowIndex === 0 && (
-                        <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200" rowSpan={group.rows.length}>
+                        <td className="px-4 py-3 text-standard text-gray-900 border-r border-purple-100/50" rowSpan={group.rows.length}>
                           <div className="flex items-center justify-center">
-                            <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black">
+                            <div className="w-24 h-24 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black shadow-sm hover:shadow-md transition-shadow duration-200">
                               <img
                                 src={group.foto}
                                 alt="Foto representativa del grupo"
@@ -489,11 +837,11 @@ const GridView = () => {
                       )}
                       {/* FOTOS ADICIONALES */}
                       {rowIndex === 0 && (
-                        <td className="px-4 py-3 text-xs text-gray-900 border border-gray-200" rowSpan={group.rows.length}>
+                        <td className="px-4 py-3 text-standard text-gray-900 border-r border-purple-100/50" rowSpan={group.rows.length}>
                           <div className="flex items-center space-x-1">
                             {group.additionalPhotos?.slice(0, 4).map((img, index) => (
                               <div key={index} className="relative group">
-                                <div className="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black">
+                                <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-black shadow-sm hover:shadow-md transition-shadow duration-200">
                                   <img
                                     src={img}
                                     alt={`Foto adicional ${index + 1}`}
@@ -508,7 +856,7 @@ const GridView = () => {
                         </td>
                       )}
                       {/* Columnas dinámicas con datos en la fila hija */}
-                      {dynamicColumns.map((column) => {
+                      {dynamicColumnsWithColor.map((column) => {
                         let value = row[column] || '-';
                         
                         // Mapeo especial para campos específicos
@@ -518,42 +866,34 @@ const GridView = () => {
                           value = row['categoria'] || row['Categoria'] || row['CATEGORIA'] || row['category'] || '-';
                         } else if (column.toLowerCase() === 'subcategoria') {
                           value = row['subcategoria'] || row['subCategoria'] || row['SubCategoria'] || row['SUBCATEGORIA'] || row['subcategory'] || '-';
-                        }
-                        
-                        // Debug logging para categoria y subCategoria
-                        if (column.toLowerCase() === 'categoria' || column.toLowerCase() === 'subcategoria') {
-                          console.log(`Row ${row.id} - ${column}:`, {
-                            originalValue: row[column],
-                            finalValue: value,
-                            hasData: value && value !== '-',
-                            rowKeys: Object.keys(row),
-                            searchedKeys: column.toLowerCase() === 'categoria' 
-                              ? ['categoria', 'Categoria', 'CATEGORIA', 'category']
-                              : ['subcategoria', 'subCategoria', 'SubCategoria', 'SUBCATEGORIA', 'subcategory']
-                          });
+                        } else if (column === 'COLOR') {
+                          // Columna especial COLOR: obtener los 3 primeros caracteres de COLOR FINAL
+                          value = getColorValue(row);
                         }
                         
                         return (
-                          <td key={column} className="px-4 py-3 text-xs text-gray-900 border border-gray-200">
+                          <td key={column} className="px-4 py-3 text-standard text-gray-700 border-r border-purple-100/50 hover:bg-purple-25/30 transition-colors duration-150">
                             {column.toLowerCase() === 'color propuesto' || column.toLowerCase() === 'colorpropuesto' 
                               ? renderColorCircle(value) 
-                              : value
+                              : column === 'COLOR'
+                              ? <span className="font-bold text-purple-700 bg-purple-50 px-2 py-1 rounded">{value}</span>
+                              : <span className="font-medium">{value}</span>
                             }
                           </td>
                         );
                       })}
-                      <td className="px-4 py-3 text-xs border border-gray-200">
+                      <td className="px-4 py-3 text-standard border-r border-purple-100/50">
                         <div className="flex items-center space-x-2">
                           <button
                             onClick={() => setEditingRow(row)}
-                            className="text-purple-600 hover:text-purple-800"
+                            className="p-1.5 text-purple-600 hover:text-purple-800 hover:bg-purple-100 rounded-md transition-all duration-200"
                             title="Editar"
                           >
                             <PencilIcon className="h-4 w-4" />
                           </button>
                           <button
                             onClick={() => handleDeleteRow(row.id, group.id)}
-                            className="text-red-600 hover:text-red-800"
+                            className="p-1.5 text-red-600 hover:text-red-800 hover:bg-red-100 rounded-md transition-all duration-200"
                             title="Eliminar"
                           >
                             <TrashIcon className="h-4 w-4" />

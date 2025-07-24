@@ -60,6 +60,10 @@ const Debug = () => {
   const groupKeys = Object.keys(selectedGroups);
   const totalProducts = groupKeys.reduce((acc, g) => acc + (selectedGroups[g]?.length || 0), 0);
 
+  // Extraer temporadas únicas de la categoría seleccionada
+  const allRows = Object.values(selectedGroups).flat();
+  const uniqueSeasons = [...new Set(allRows.map(row => row.NUMTEMPORADA || row.numTemporada || row.numtemporada).filter(Boolean))].sort();
+
   if (minimized) {
     return (
       <div className="fixed bottom-4 right-4 bg-black bg-opacity-90 text-white rounded-lg z-50 cursor-pointer flex items-center px-4 py-2 shadow-lg max-w-xs" style={{minWidth: 120}}>
@@ -97,6 +101,9 @@ const Debug = () => {
         <div><strong>Activo:</strong> {user?.activo ? '✅' : '❌'}</div>
         <div><strong>Token:</strong> {user?.token ? '✅' : '❌'}</div>
         <div><strong>Category:</strong> {selectedCategory || 'N/A'}</div>
+        {uniqueSeasons.length > 0 && (
+          <div><strong>Temporadas:</strong> {uniqueSeasons.join(', ')}</div>
+        )}
         <div><strong>Categories:</strong> {categoryKeys.join(', ') || 'N/A'}</div>
         <div><strong>Groups in Selected:</strong> {groupKeys.length}</div>
         <div><strong>Total Products in Selected:</strong> {totalProducts}</div>

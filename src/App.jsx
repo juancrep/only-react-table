@@ -33,8 +33,18 @@ function App() {
 
   // Cargar productos al iniciar la app
   useEffect(() => {
+    console.log('App - Loading products on mount');
     fetchProductsFromNetSuite();
   }, [fetchProductsFromNetSuite]);
+
+  // Log cuando cambian los datos importantes
+  useEffect(() => {
+    console.log('App - State changed:', {
+      isAuthenticated,
+      selectedCategory,
+      currentView
+    });
+  }, [isAuthenticated, selectedCategory, currentView]);
 
   // Handle hash routing
   useEffect(() => {

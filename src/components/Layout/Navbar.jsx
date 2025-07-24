@@ -75,7 +75,7 @@ const Navbar = () => {
                   className="h-7 w-7 object-contain"
                 />
               </div>
-              <h1 className="text-base font-semibold text-gray-900">
+              <h1 className="text-standard font-semibold text-gray-900">
                 Sistema MDP
               </h1>
             </div>
@@ -84,7 +84,7 @@ const Navbar = () => {
             {selectedCategory && (
               <div className="ml-6 flex items-center space-x-2">
                 <FunnelIcon className="h-4 w-4 text-gray-400" />
-                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium text-white ${getCategoryColor(selectedCategory)}`}>
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-standard font-medium text-white ${getCategoryColor(selectedCategory)}`}>
                   {selectedCategory}
                 </span>
               </div>
@@ -96,7 +96,7 @@ const Navbar = () => {
             {isOnConfiguration && (
               <button
                 onClick={handleBackToProducts}
-                className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+                className="inline-flex items-center px-4 py-2 border border-transparent text-standard font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
               >
                 <ArrowLeftIcon className="h-4 w-4 mr-2" />
                 ← Volver a Productos
@@ -139,32 +139,10 @@ const Navbar = () => {
             </button>
 
             {/* Export Button */}
-            {selectedRows.size > 0 && (
-              <div className="flex items-center space-x-2">
-                <span className="text-sm text-gray-500">
-                  {selectedRows.size} seleccionado{selectedRows.size !== 1 ? 's' : ''}
-                </span>
-                <button
-                  onClick={handleExport}
-                  className="inline-flex items-center px-3 py-2 border border-transparent text-sm leading-4 font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
-                  title="Exportar CSV"
-                >
-                  <DocumentArrowDownIcon className="h-4 w-4 mr-1" />
-                  Exportar CSV
-                </button>
-                <button
-                  onClick={clearRowSelection}
-                  className="inline-flex items-center px-3 py-2 border border-gray-300 text-sm leading-4 font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
-                  title="Limpiar selección"
-                >
-                  Limpiar
-                </button>
-              </div>
-            )}
 
             {/* User Menu */}
             <div className="flex items-center space-x-2">
-              <div className="flex items-center space-x-2 text-xs text-gray-700">
+              <div className="flex items-center space-x-2 text-standard text-gray-700">
                 <UserIcon className="h-4 w-4" />
                 <span>{user?.name || 'jpena'}</span>
               </div>

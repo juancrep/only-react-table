@@ -1,27 +1,94 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../../store/useStore';
 import { XMarkIcon, FolderIcon, PlusIcon, LinkIcon } from '@heroicons/react/24/outline';
 
 const AddProductModal = ({ isOpen, onClose }) => {
-  const { currentTable, addRowToGroup, addGroup } = useStore();
+  const { 
+    currentTable, 
+    addRowToGroup, 
+    addGroup, 
+    productsByCategory, 
+    selectedCategory,
+    selectedSeason: storeSelectedSeason,
+    getEffectiveSeason,
+    setIsAddingProduct 
+  } = useStore();
+  
   const [step, setStep] = useState('choice'); // 'choice', 'existing', 'new'
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [newGroupName, setNewGroupName] = useState('');
   const [formData, setFormData] = useState({});
 
-  if (!isOpen || !currentTable) return null;
+  if (!isOpen || !currentTable || !selectedCategory) return null;
+
+  // Obtener el valor efectivo del filtro de temporada
+  const effectiveSeason = getEffectiveSeason();
+
+  // Resetear el estado cuando cambie la temporada
+  useEffect(() => {
+    if (step === 'existing' && selectedGroupId) {
+      // Verificar si el grupo seleccionado sigue siendo válido para la nueva temporada
+      const existingGroups = productsByCategory[selectedCategory] || {};
+      const filteredGroups = effectiveSeason 
+        ? Object.entries(existingGroups).reduce((acc, [groupName, products]) => {
+            const seasonProducts = products.filter(product => {
+              const productSeason = product.NUMTEMPORADA || product.numTemporada || product.numtemporada;
+              return productSeason === effectiveSeason;
+            });
+            if (seasonProducts.length > 0) {
+              acc[groupName] = seasonProducts;
+            }
+            return acc;
+          }, {})
+        : existingGroups;
+      
+      if (!filteredGroups[selectedGroupId]) {
+        setSelectedGroupId('');
+      }
+    }
+  }, [effectiveSeason, selectedCategory, productsByCategory, step, selectedGroupId]);
+
+  // Obtener grupos existentes de la categoría seleccionada
+  const existingGroups = productsByCategory[selectedCategory] || {};
+  
+  // Filtrar grupos por temporada seleccionada (si hay temporada seleccionada)
+  const filteredGroups = effectiveSeason 
+    ? Object.entries(existingGroups).reduce((acc, [groupName, products]) => {
+        // Buscar productos que tengan exactamente la temporada seleccionada
+        const seasonProducts = products.filter(product => {
+          const productSeason = product.NUMTEMPORADA || product.numTemporada || product.numtemporada;
+          return productSeason === effectiveSeason;
+        });
+        
+        if (seasonProducts.length > 0) {
+          acc[groupName] = seasonProducts;
+        }
+        return acc;
+      }, {})
+    : existingGroups; // Si no hay temporada seleccionada, mostrar todos los grupos
+  
+  const groupNames = Object.keys(filteredGroups);
+  
+  // Ordenar grupos de manera numérica descendente (G_24, G_23, ..., G_2, G_1)
+  const sortedGroupNames = groupNames.sort((a, b) => {
+    const numA = parseInt(a.replace('G_', '')) || 0;
+    const numB = parseInt(b.replace('G_', '')) || 0;
+    return numB - numA; // Orden descendente
+  });
 
   const handleChoice = (choice) => {
     setStep(choice);
     if (choice === 'existing') {
-      // Auto-select first group if available
-      const groups = currentTable.groups.filter(g => g.category === 'WOMEN');
-      if (groups.length > 0) {
-        setSelectedGroupId(groups[0].id);
+      // Auto-select first group if available (ahora será el grupo con número más alto)
+      if (sortedGroupNames.length > 0) {
+        setSelectedGroupId(sortedGroupNames[0]);
       }
     } else if (choice === 'new') {
-      // Auto-generate new group name
-      const nextGroupNumber = currentTable.groups.length + 1;
+      // Auto-generate new group name based on the highest group number + 1
+      const highestNumber = sortedGroupNames.length > 0 
+        ? Math.max(...sortedGroupNames.map(name => parseInt(name.replace('G_', '')) || 0))
+        : 0;
+      const nextGroupNumber = highestNumber + 1;
       setNewGroupName(`G_${nextGroupNumber}`);
     }
   };
@@ -40,8 +107,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
       // Add to existing group
       const newRow = {
         id: `row_${Date.now()}`,
-        groupId: selectedGroupId,
-        'GRUPO': currentTable.groups.find(g => g.id === selectedGroupId)?.name || '',
+        'GRUPO': selectedGroupId,
         'FOTO': formData['FOTO'] || '',
         'FOTOS ADICIONALES': formData['FOTOS ADICIONALES'] || '',
         'COD. REF. PROVEE.': formData['COD. REF. PROVEE.'] || '',
@@ -49,7 +115,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
         'CODIGO DE BARRAS': formData['CODIGO DE BARRAS'] || '',
         'SKU': formData['SKU'] || '',
         'MARCA': formData['MARCA'] || '',
-        'CATEGORIA': 'WOMEN',
+        'CATEGORIA': selectedCategory,
         'SUBCATEGORÍA': formData['SUBCATEGORÍA'] || '',
         'USO': formData['USO'] || '',
         'SUB-USO': formData['SUB-USO'] || '',
@@ -63,28 +129,15 @@ const AddProductModal = ({ isOpen, onClose }) => {
         'COLOR': formData['COLOR'] || '',
         'TALLA': formData['TALLA'] || '',
         'PRECIO': formData['PRECIO'] || 0,
-        'DESCRIPCIÓN': formData['DESCRIPCIÓN'] || ''
+        'DESCRIPCIÓN': formData['DESCRIPCIÓN'] || '',
+        'NUMTEMPORADA': effectiveSeason || formData['NUMTEMPORADA'] || ''
       };
       
       addRowToGroup(currentTable.id, selectedGroupId, newRow);
     } else if (step === 'new') {
       // Create new group and add product
-      const nextGroupNumber = currentTable.groups.length + 1;
-      const newGroupId = `G_${nextGroupNumber}`;
-      
-      const newGroup = {
-        id: newGroupId,
-        name: newGroupName,
-        description: `Colección ${newGroupName}`,
-        category: 'WOMEN',
-        representativePhoto: formData['FOTO'] || '',
-        additionalPhotos: formData['FOTOS ADICIONALES'] ? [formData['FOTOS ADICIONALES']] : [],
-        rows: []
-      };
-      
       const newRow = {
         id: `row_${Date.now()}`,
-        groupId: newGroupId,
         'GRUPO': newGroupName,
         'FOTO': formData['FOTO'] || '',
         'FOTOS ADICIONALES': formData['FOTOS ADICIONALES'] || '',
@@ -93,7 +146,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
         'CODIGO DE BARRAS': formData['CODIGO DE BARRAS'] || '',
         'SKU': formData['SKU'] || '',
         'MARCA': formData['MARCA'] || '',
-        'CATEGORIA': 'WOMEN',
+        'CATEGORIA': selectedCategory,
         'SUBCATEGORÍA': formData['SUBCATEGORÍA'] || '',
         'USO': formData['USO'] || '',
         'SUB-USO': formData['SUB-USO'] || '',
@@ -107,10 +160,18 @@ const AddProductModal = ({ isOpen, onClose }) => {
         'COLOR': formData['COLOR'] || '',
         'TALLA': formData['TALLA'] || '',
         'PRECIO': formData['PRECIO'] || 0,
-        'DESCRIPCIÓN': formData['DESCRIPCIÓN'] || ''
+        'DESCRIPCIÓN': formData['DESCRIPCIÓN'] || '',
+        'NUMTEMPORADA': effectiveSeason || formData['NUMTEMPORADA'] || ''
       };
       
-      newGroup.rows.push(newRow);
+      const newGroup = {
+        id: newGroupName,
+        name: newGroupName,
+        description: `Colección ${newGroupName}`,
+        category: selectedCategory,
+        rows: [newRow]
+      };
+      
       addGroup(currentTable.id, newGroup);
     }
     
@@ -123,10 +184,10 @@ const AddProductModal = ({ isOpen, onClose }) => {
 
   const renderChoiceStep = () => (
     <div className="text-center">
-      <h3 className="text-base font-medium text-gray-900 mb-2">
+      <h3 className="text-standard font-medium text-gray-900 mb-2">
         ¿Cómo quieres agregar el producto?
       </h3>
-      <p className="text-xs text-gray-600 mb-6">
+      <p className="text-small text-gray-600 mb-6">
         Puedes agregar el producto a un grupo existente o crear un nuevo grupo
       </p>
       
@@ -139,9 +200,9 @@ const AddProductModal = ({ isOpen, onClose }) => {
             <div className="p-2 bg-purple-100 rounded-lg">
               <LinkIcon className="h-6 w-6 text-purple-600" />
             </div>
-            <h4 className="font-medium text-gray-900 text-sm">Agregar a Grupo Existente</h4>
+            <h4 className="font-medium text-gray-900 text-standard">Agregar a Grupo Existente</h4>
           </div>
-          <p className="text-xs text-gray-600">
+          <p className="text-small text-gray-600">
             Selecciona un grupo existente para agregar el producto
           </p>
         </button>
@@ -154,9 +215,9 @@ const AddProductModal = ({ isOpen, onClose }) => {
             <div className="p-2 bg-purple-100 rounded-lg">
               <PlusIcon className="h-6 w-6 text-purple-600" />
             </div>
-            <h4 className="font-medium text-gray-900 text-sm">Crear Nuevo Grupo</h4>
+            <h4 className="font-medium text-gray-900 text-standard">Crear Nuevo Grupo</h4>
           </div>
-          <p className="text-xs text-gray-600">
+          <p className="text-small text-gray-600">
             Crea un nuevo grupo y agrega el producto
           </p>
         </button>
@@ -166,37 +227,53 @@ const AddProductModal = ({ isOpen, onClose }) => {
 
   const renderExistingGroupStep = () => (
     <div>
-      <h3 className="text-base font-medium text-gray-900 mb-4">
+      <h3 className="text-standard font-medium text-gray-900 mb-4">
         Seleccionar Grupo Existente
       </h3>
       
+      {/* Mensaje cuando no hay grupos disponibles */}
+      {effectiveSeason && groupNames.length === 0 && (
+        <div className="mb-4 p-4 bg-red-50 border border-red-200 rounded-lg">
+          <p className="text-standard text-red-800 font-medium">
+            No hay grupos disponibles para la temporada "{effectiveSeason}"
+          </p>
+          <p className="text-small text-red-600 mt-1">
+            Debes crear un nuevo grupo para esta temporada
+          </p>
+        </div>
+      )}
+      
       <div className="mb-6">
-        <label className="block text-xs font-medium text-gray-700 mb-2">
+        <label className="block text-small font-medium text-gray-700 mb-2">
           Grupo
         </label>
         <select
           value={selectedGroupId}
           onChange={(e) => setSelectedGroupId(e.target.value)}
           className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-purple-500 focus:border-purple-500"
+          disabled={effectiveSeason && groupNames.length === 0}
         >
-          <option value="">Seleccionar un grupo...</option>
-          {currentTable.groups
-            .filter(group => group.category === 'WOMEN')
-            .map(group => (
-              <option key={group.id} value={group.id}>
-                {group.name} ({group.rows.length} productos)
-              </option>
-            ))}
+          <option value="">
+            {effectiveSeason && groupNames.length === 0 
+              ? "No hay grupos disponibles para esta temporada" 
+              : "Seleccionar un grupo..."}
+          </option>
+          {sortedGroupNames.map(groupName => (
+            <option key={groupName} value={groupName}>
+              {groupName} ({filteredGroups[groupName]?.length || 0} productos)
+            </option>
+          ))}
         </select>
       </div>
       
       {selectedGroupId && (
         <div className="bg-gray-50 p-4 rounded-lg mb-6">
-          <h4 className="font-medium text-gray-900 mb-2 text-sm">
+          <h4 className="font-medium text-gray-900 mb-2 text-standard">
             Información del Grupo Seleccionado
           </h4>
-          <p className="text-xs text-gray-600">
-            {currentTable.groups.find(g => g.id === selectedGroupId)?.description || 'Sin descripción'}
+          <p className="text-small text-gray-600">
+            Grupo: {selectedGroupId} - {filteredGroups[selectedGroupId]?.length || 0} productos
+            {effectiveSeason && ` de la temporada ${effectiveSeason}`}
           </p>
         </div>
       )}
@@ -205,12 +282,12 @@ const AddProductModal = ({ isOpen, onClose }) => {
 
   const renderNewGroupStep = () => (
     <div>
-      <h3 className="text-base font-medium text-gray-900 mb-4">
+      <h3 className="text-standard font-medium text-gray-900 mb-4">
         Crear Nuevo Grupo
       </h3>
       
       <div className="mb-6">
-        <label className="block text-xs font-medium text-gray-700 mb-2">
+        <label className="block text-small font-medium text-gray-700 mb-2">
           Nombre del Grupo
         </label>
         <input
@@ -220,8 +297,8 @@ const AddProductModal = ({ isOpen, onClose }) => {
           className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-purple-500 focus:border-purple-500"
           placeholder="Ej: G_15"
         />
-        <p className="text-xs text-gray-500 mt-1">
-          El número se autoincrementa automáticamente
+        <p className="text-small text-gray-500 mt-1">
+          El número se autoincrementa automáticamente basado en los grupos de la temporada actual
         </p>
       </div>
     </div>
@@ -229,7 +306,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
 
   const renderProductForm = () => (
     <div>
-      <h3 className="text-lg font-medium text-gray-900 mb-4">
+      <h3 className="text-large font-medium text-gray-900 mb-4">
         Información del Producto
       </h3>
       
@@ -238,7 +315,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
           .filter(column => !['GRUPO'].includes(column.name))
           .map((column) => (
             <div key={column.id}>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+              <label className="block text-standard font-medium text-gray-700 mb-2">
                 {column.name}
               </label>
               {column.type === 'select' ? (
@@ -287,6 +364,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
     <div 
       className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
       onClick={onClose}
+      key={`modal-${effectiveSeason}-${selectedCategory}`}
     >
       <div 
         className="bg-white rounded-lg shadow-xl max-w-4xl w-full max-h-[90vh] overflow-y-auto"
@@ -304,7 +382,7 @@ const AddProductModal = ({ isOpen, onClose }) => {
                 </svg>
               </button>
             )}
-            <h2 className="text-xl font-semibold text-gray-900">Agregar Producto</h2>
+            <h2 className="text-xl-standard font-semibold text-gray-900">Agregar Producto</h2>
           </div>
           <button 
             onClick={onClose} 
@@ -327,14 +405,14 @@ const AddProductModal = ({ isOpen, onClose }) => {
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+                  className="px-4 py-2 border border-gray-300 rounded-md text-standard font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={step === 'existing' && !selectedGroupId}
-                  className="px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 disabled:bg-gray-400 disabled:cursor-not-allowed"
+                  disabled={step === 'existing' && (!selectedGroupId || (effectiveSeason && groupNames.length === 0))}
+                  className="px-4 py-2 border border-transparent rounded-md shadow-sm text-standard font-medium text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500 disabled:bg-gray-400 disabled:cursor-not-allowed"
                 >
                   {step === 'existing' ? 'Agregar al Grupo' : 'Crear Grupo y Agregar'}
                 </button>
